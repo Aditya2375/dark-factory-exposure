@@ -10,7 +10,7 @@ This repository holds three things: the factory that built the work, the room it
 |---|---|
 | `FACTORY.md` | The factory: seats, mandates, design choices, what it cost, how it catches bad work |
 | `mandates/` | One mandate per seat, named after the seat as the room shows it, each opening with the harness and model that seat runs |
-| `room.json` | The room, downloaded whole from Band, unedited. It is the record of who did what |
+| `room.json` | The room, exported whole and unedited from Band. It is the record of who did what. See the note in `FACTORY.md` on how it was exported |
 | `stage-1/` | The service for stage 1, with its `Dockerfile` and `RUN.md` |
 
 ## Running a stage

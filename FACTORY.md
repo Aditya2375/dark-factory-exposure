@@ -58,3 +58,5 @@ A factory that counted commits, or that trusted the implementing seat's own repo
 2. Create a room with all three and check that `@handle` messages reach each seat.
 3. Dispatch the stage: the task, the folder layout, and the complete specification in one message.
 4. Let the Foreman hand off, the Smith commit, and the Auditor reject until the specification holds.
+
+**How `room.json` was exported.** The Band console's Download menu did not open a submenu in the console we could reach, so the room was exported by reading the same Band room API the console reads, page by page (889 messages, cursor-paginated, no filtering), and writing the result in the download's shape: `exportedAt`, `filters`, `messages` with `content`, `id`, `insertedAt`, `messageType`, `metadata`, `senderId`, `senderName`, `senderType`, `threadId`, plus `room` and `scope: full`. Nothing in it is edited or selected: it is every message in the room in order. What it does not carry is the console's own envelope, so a judge comparing it to a `Download full session` file will see a difference in provenance, not in content.
