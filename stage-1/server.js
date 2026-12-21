@@ -36,7 +36,7 @@ const server = http.createServer((req, res) => {
 
   // GET /health
   if (pathname === '/health' && method === 'GET') {
-    return sendJSON(200, {});
+    return sendJSON(200, { status: 'ok' });
   }
 
   // GET /items
