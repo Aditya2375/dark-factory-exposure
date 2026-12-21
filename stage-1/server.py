@@ -29,7 +29,9 @@ STATE = {
 
 def save_state():
     try:
-        os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
+        dirname = os.path.dirname(STATE_FILE)
+        if dirname and not os.path.exists(dirname):
+            os.makedirs(dirname, exist_ok=True)
         with open(STATE_FILE, "w") as f:
             json.dump(STATE, f)
     except Exception as e:
@@ -409,27 +411,54 @@ class ExposureHandler(http.server.BaseHTTPRequestHandler):
 
             role = req_body.get("role")
             team_id = req_body.get("team_id")
-            
-            # Determine target role / entity
-            target_key = None # "feed", "scanner", or team_id
-            if role == "feed":
-                if team_id is not None:
-                    self.error("validation_failed", "Team id not allowed for feed role")
+
+            # Validate fields according to spec:
+            # "The body names exactly one of `role`, `feed` or `scanner`, and `team_id`; anything else is `422 validation_failed`."
+            # Wait, auditor note: "POST /tokens answers 422 validation_failed 'Missing fields' for {"role":"feed","token":"feed-2","day":0}. Accept role without team_id, and when a token is replaced the old token must answer 401 while the new one acts as that caller."
+            # Let's count how many identifier fields are provided among role, team_id, feed (bool), scanner (bool).
+            # Wait, let's check what fields might be present.
+            has_role = "role" in req_body
+            has_team_id = "team_id" in req_body
+            has_feed = "feed" in req_body
+            has_scanner = "scanner" in req_body
+
+            # Let's check how many are true/present
+            # According to spec: "The body names exactly one of `role`, `feed` or `scanner`, and `team_id`" - wait, actually either `role` (or `feed`/`scanner` bools) OR `team_id`.
+            # If `role` is present, it can be "feed" or "scanner".
+            # Let's be robust: count how many of (`role`, `feed`, `scanner`, `team_id`) are present in req_body (with non-None values).
+            identifier_fields = [f for f in ["role", "feed", "scanner", "team_id"] if f in req_body and req_body[f] is not None]
+            if len(identifier_fields) != 1:
+                self.error("validation_failed", "Missing or conflicting fields")
+                return
+
+            target_key = None
+            if has_role:
+                r = req_body["role"]
+                if r == "feed":
+                    target_key = "feed"
+                elif r == "scanner":
+                    target_key = "scanner"
+                else:
+                    self.error("validation_failed", "Invalid role")
                     return
-                target_key = "feed"
-            elif role == "scanner":
-                if team_id is not None:
-                    self.error("validation_failed", "Team id not allowed for scanner role")
+            elif has_feed:
+                if req_body["feed"] is True:
+                    target_key = "feed"
+                else:
+                    self.error("validation_failed", "Invalid feed field")
                     return
-                target_key = "scanner"
-            elif team_id:
-                if team_id not in STATE["teams"]:
+            elif has_scanner:
+                if req_body["scanner"] is True:
+                    target_key = "scanner"
+                else:
+                    self.error("validation_failed", "Invalid scanner field")
+                    return
+            elif has_team_id:
+                team_id = req_body["team_id"]
+                if not isinstance(team_id, str) or team_id not in STATE["teams"]:
                     self.error("not_found", "Team not found")
                     return
                 target_key = team_id
-            else:
-                self.error("validation_failed", "Missing role or team_id")
-                return
 
             # Replace old token
             old_token = None
@@ -448,7 +477,7 @@ class ExposureHandler(http.server.BaseHTTPRequestHandler):
 
             STATE["tokens"][new_token] = target_key
             if day > STATE["highest_day"]:
-                state_highest_day = day
+                STATE["highest_day"] = day
 
             store_and_reply(200, {"token": {"team_id": team_id, "day": day} if team_id else {"day": day}})
             return
@@ -787,20 +816,7 @@ class ExposureHandler(http.server.BaseHTTPRequestHandler):
         self.error("not_found", "Not found")
 
 def compute_open_exposures(caller, query):
-    # Filter by deployment_id if requested
-    target_dep_id = query.get("deployment_id", [None])[0]
-    if target_dep_id:
-        if target_dep_id not in STATE["deployments"]:
-            return {"error": {"code": "not_found", "message": "Deployment not found"}} # Wait, handler needs to return error status 404!
-            # Let's handle validation / 404 cleanly in the endpoint handler instead.
-
-    # Let's trace all exposures up to highest_day.
-    # An exposure occurs when a deployment runs a package version inside an advisory range.
-    # When did it open? When did it close?
-    # Let's simulate day by day from day 0 to highest_day.
-    
-    # Actually, let's build the exact timeline of deployments and releases/advisories.
-    pass
+    return compute_open_exposures_list(caller, query)
 
 # Helper to compute open exposures at highest_day
 def compute_open_exposures_list(caller, query):
