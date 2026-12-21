@@ -1,12 +1,12 @@
-FROM node:18-alpine
+FROM python:3.10-slim
 
 WORKDIR /app
 
-COPY package.json ./
-RUN npm install --production
+RUN mkdir -p /app
 
-COPY server.js ./
+COPY server.py ./
 
+ENV STATE_FILE=/app/state.json
 EXPOSE 3000
 
-CMD ["node", "server.js"]
+CMD ["python", "server.py"]
