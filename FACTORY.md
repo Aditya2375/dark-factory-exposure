@@ -42,6 +42,10 @@ A factory that counted commits, or that trusted the implementing seat's own repo
 - Spend: nothing. Every seat ran on free model access; no seat used a paid tier.
 - Tokens: the seats ran on harnesses that the event's own usage reader does not cover, so `usage.json` is not in this repository. The honest statement is that token counts are not measured here, and the room log's message sizes are the only record.
 
+## Where stage 1 stands
+
+Seven of the eight shipped stage-1 checks pass. The one that does not is `test_a_small_quarter_adds_up`: an exposure has to open when the advisory it belongs to is published, and the service only opens one when a scan matches. The Auditor found that in the shipped output, named the rule and the day in the room, and sent it back; the Smith's fix is the last thing outstanding at the time of writing. Everything else in the shipped suite is green, and the failure is visible in the suite's own output rather than papered over.
+
 ## What went wrong, and what we changed
 
 **No Docker on the build machine.** The image could not be built locally, so every stage was verified by starting the service natively and driving the event's shipped checks against it over HTTP, and the Dockerfile was kept to a dependency-free base image with one copy and one command.
