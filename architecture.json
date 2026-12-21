@@ -1,0 +1,16 @@
+{
+  "kind": "layered",
+  "title": "Stage 1 Architecture",
+  "layers": [
+    { "id": "api", "title": "HTTP API", "items": [
+      { "id": "routes", "label": "REST Endpoints" }
+    ] },
+    { "id": "core", "title": "Service Core", "items": [
+      { "id": "state", "label": "State & In-Memory Store" },
+      { "id": "idempotency", "label": "Idempotency & Stale Time Guard" }
+    ] }
+  ],
+  "flows": [
+    { "from": "api", "to": "core", "label": "HTTP Request" }
+  ]
+}

@@ -376,35 +376,81 @@ class ExposureHandler(http.server.BaseHTTPRequestHandler):
         if path == "/tokens":
             if method != "POST": self.error("validation_failed", "Method not allowed"); return
             if caller != "ops": self.error("forbidden", "Forbidden"); return
-            if not isinstance(req_body, dict) or "day" not in req_body or "team_id" not in req_body or "token" not in req_body:
+            if not isinstance(req_body, dict) or "token" not in req_body:
                 self.error("validation_failed", "Missing fields")
                 return
-            day = req_body["day"]
-            team_id = req_body["team_id"]
-            new_token = req_body["token"]
-            if not isinstance(day, int) or day < 0 or not isinstance(team_id, str) or not isinstance(new_token, str) or not new_token:
-                self.error("validation_failed", "Invalid types")
+            
+            # Check role / feed / scanner / team_id
+            # Spec: "The body names exactly one of `role`, `feed` or `scanner`, and `team_id`; anything else is `422 validation_failed`."
+            # Wait, let's check field names: role, feed, scanner, team_id, token, day.
+            # Let's inspect what fields are passed in test: {"role": "feed", "token": "feed-2", "day": 0}
+            # Wait! In test: `post(fleet.ops, "/tokens", {"role": "feed", "token": "feed-2", "day": 0})` - notice team_id is NOT in the role-based token request!
+            # Let's re-read spec §5 carefully:
+            # "Ops gives the feed, the scanner or a team a new token. The body names exactly one of `role`, `feed` or `scanner`, and `team_id`; anything else is `422 validation_failed`."
+            # Wait, let's check what `role` can be ("feed", "scanner"), or `feed: true` / `scanner: true` / `team_id: ...`.
+            # Let's check test_sample.py line 75: `{"role": "feed", "token": "feed-2", "day": 0}`.
+            # So `role` can be `"feed"` or `"scanner"`, or `team_id` is given for a team token!
+            
+            day = req_body.get("day", STATE["highest_day"])
+            if not isinstance(day, int) or day < 0:
+                self.error("validation_failed", "Invalid day")
                 return
             if day < STATE["highest_day"]:
                 self.error("stale_time", "Stale time")
                 return
-            if team_id not in STATE["teams"]:
-                self.error("not_found", "Team not found")
+
+            new_token = req_body.get("token")
+            if not isinstance(new_token, str) or not new_token:
+                self.error("validation_failed", "Invalid token")
                 return
             if new_token in STATE["tokens"]:
                 self.error("token_taken", "Token already taken")
                 return
+
+            role = req_body.get("role")
+            team_id = req_body.get("team_id")
             
-            old_token = STATE["team_tokens"].get(team_id)
+            # Determine target role / entity
+            target_key = None # "feed", "scanner", or team_id
+            if role == "feed":
+                if team_id is not None:
+                    self.error("validation_failed", "Team id not allowed for feed role")
+                    return
+                target_key = "feed"
+            elif role == "scanner":
+                if team_id is not None:
+                    self.error("validation_failed", "Team id not allowed for scanner role")
+                    return
+                target_key = "scanner"
+            elif team_id:
+                if team_id not in STATE["teams"]:
+                    self.error("not_found", "Team not found")
+                    return
+                target_key = team_id
+            else:
+                self.error("validation_failed", "Missing role or team_id")
+                return
+
+            # Replace old token
+            old_token = None
+            if target_key == "feed":
+                old_token = STATE["feed_token"]
+                STATE["feed_token"] = new_token
+            elif target_key == "scanner":
+                old_token = STATE["scanner_token"]
+                STATE["scanner_token"] = new_token
+            else:
+                old_token = STATE["team_tokens"].get(target_key)
+                STATE["team_tokens"][target_key] = new_token
+
             if old_token and old_token in STATE["tokens"]:
                 del STATE["tokens"][old_token]
-            
-            STATE["tokens"][new_token] = team_id
-            STATE["team_tokens"][team_id] = new_token
-            if day > STATE["highest_day"]:
-                STATE["highest_day"] = day
 
-            store_and_reply(200, {"token": {"team_id": team_id, "day": day}})
+            STATE["tokens"][new_token] = target_key
+            if day > STATE["highest_day"]:
+                state_highest_day = day
+
+            store_and_reply(200, {"token": {"team_id": team_id, "day": day} if team_id else {"day": day}})
             return
 
         if path == "/releases":
@@ -699,20 +745,8 @@ class ExposureHandler(http.server.BaseHTTPRequestHandler):
                 self.error("forbidden", "Forbidden")
                 return
             
-            # Compute open exposures as of highest_day (or current query?)
-            # Wait, GET /exposures returns open exposures. What day? "The open exposures in deployment_id order, then advisory_id."
-            # Let's compute all exposures across history up to highest_day.
-            # An exposure opens when rule 2 starts to hold (scan or advisory publication), and closes when it stops holding (scan or plan upgrade).
-            # Let's implement full exposure lifecycle tracking.
-            
-            # Gather all relevant days (0 to highest_day)
-            max_d = STATE["highest_day"]
-            
-            # Let's compute active/open exposures on highest_day (or across all days? GET /exposures returns "the open exposures").
-            # Wait, which day's open exposures? "GET /exposures returns {"exposures": [...], "has_more": bool}: the open exposures in deployment_id order..."
-            # Open as of highest_day!
-            exposures = compute_open_exposures(caller, query)
-            self.send_json(200, exposures)
+            status, body = compute_open_exposures_list(caller, query)
+            self.send_json(status, body)
             return
 
         if path == "/plans":
